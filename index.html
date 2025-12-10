@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fugth Video Compressor - B&W Edition</title>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+    
+    <script src="https://cdn.ethers.io/lib/ethers-5.7.umd.min.js"></script>
+    
+    <style>
+        :root {
+            --bg: #000000;
+            --surface: #0a0a0a;
+            --border: #333;
+            --text: #ffffff;
+            --muted: #666;
+            --grid-color: rgba(255, 255, 255, 0.05);
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Inter', sans-serif; 
+            background: var(--bg); 
+            color: var(--text); 
+            min-height: 100vh;
+            overflow-x: hidden; 
+        }
+
+        /* --- ANIMATED BACKGROUND --- */
+        .bg-animation {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: -1;
+            background-image: 
+                linear-gradient(var(--grid-color) 1px, transparent 1px),
+                linear-gradient(90deg, var(--grid-color) 1px, transparent 1px);
+            background-size: 40px 40px;
+            perspective: 500px;
+            animation: moveGrid 20s linear infinite;
+        }
+        @keyframes moveGrid {
+            0% { transform: translateY(0); }
+            100% { transform: translateY(40px); }
+        }
+        .bg-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: -1;
+            background: radial-gradient(circle at 50% 50%, rgba(0,0,0,0) 0%, #000 90%);
+        }
+
+        /* --- UI COMPONENTS --- */
+        nav { 
+            background: rgba(0,0,0,0.8); backdrop-filter: blur(10px); 
+            padding: 1rem 2rem; border-bottom: 1px solid var(--border); 
+            position: sticky; top: 0; z-index: 100; 
+        }
+        .nav-content { max-width: 1200px; margin: 0 auto; display: flex; justify-content: space-between; align-items: center; }
+        .logo { 
+            font-family: 'JetBrains Mono', monospace; font-weight: 700; font-size: 1.2rem; 
+            letter-spacing: -1px; display: flex; align-items: center; gap: 10px; cursor: pointer;
+        }
+
+        .container { max-width: 1100px; margin: 3rem auto; padding: 0 1.5rem; }
+
+        .card { 
+            background: var(--surface); border: 1px solid var(--border); 
+            border-radius: 4px; padding: 2rem; margin-bottom: 1.5rem; 
+            transition: 0.3s; position: relative;
+        }
+
+        .btn { 
+            padding: 0.8rem 1.5rem; border: 1px solid var(--text); 
+            background: var(--text); color: var(--bg); 
+            font-family: 'JetBrains Mono', monospace; font-weight: 700; 
+            cursor: pointer; transition: 0.2s; text-transform: uppercase; font-size: 0.8rem;
+        }
+        .btn:hover { background: transparent; color: var(--text); }
+        .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+        .btn-outline { background: transparent; color: var(--text); border-color: var(--border); }
+        .btn-outline:hover { border-color: var(--text); }
+
+        /* --- TOOL SELECTOR --- */
+        .tools-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; margin-bottom: 2rem; }
+        .tool-btn {
+            background: var(--surface); border: 1px solid var(--border); padding: 1.5rem;
+            text-align: center; cursor: pointer; transition: 0.2s; border-radius: 4px;
+        }
+        .tool-btn:hover, .tool-btn.active { border-color: var(--text); background: rgba(255,255,255,0.05); }
+        .tool-icon { font-size: 2rem; margin-bottom: 0.5rem; display: block; }
+        .tool-name { font-weight: 600; font-size: 0.9rem; }
+
+        /* --- INPUTS & PROGRESS --- */
+        .upload-zone { 
+            border: 1px dashed var(--border); background: rgba(255,255,255,0.02);
+            padding: 3rem 2rem; text-align: center; cursor: pointer; transition: 0.2s;
+        }
+        .upload-zone:hover { border-color: var(--text); background: rgba(255,255,255,0.05); }
+        input, select { 
+            width: 100%; background: #050505; border: 1px solid var(--border); 
+            color: white; padding: 1rem; border-radius: 4px; outline: none; margin-bottom: 1rem;
+        }
+        .progress-bar-bg { width: 100%; height: 4px; background: #222; margin-top: 1rem; }
+        .progress-bar-fill { height: 100%; background: var(--text); width: 0%; transition: width 0.3s; }
+
+        /* --- MODALS --- */
+        .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.9); z-index: 1000; justify-content: center; align-items: center; }
+        .modal-overlay.active { display: flex; }
+        .modal-content { 
+            background: #000; border: 1px solid var(--text); padding: 2rem; 
+            max-width: 400px; width: 100%; text-align: center;
+        }
+        .badge {
+            font-family: 'JetBrains Mono', monospace; font-size: 0.7rem; padding: 4px 8px; 
+            border: 1px solid var(--border); border-radius: 4px; color: var(--muted);
+        }
+        .premium-badge { border-color: var(--text); color: var(--text); background: rgba(255,255,255,0.1); }
+    </style>
+</head>
+<body>
+
+<div class="bg-animation"></div>
+<div class="bg-overlay"></div>
+
+<div class="modal-overlay" id="authModal">
+    <div class="modal-content">
+        <h2 style="margin-bottom: 1.5rem; font-family: 'JetBrains Mono';">IDENTIFICATION</h2>
+        <input type="email" id="email" placeholder="EMAIL ADDRESS">
+        <input type="password" id="password" placeholder="PASSWORD">
+        <button onclick="handleAuth('signin')" class="btn" style="width: 100%; margin-bottom: 1rem;">ACCESS TERMINAL</button>
+        <button onclick="handleAuth('signup')" class="btn btn-outline" style="width: 100%;">CREATE ID</button>
+        <div onclick="closeModal()" style="margin-top: 1rem; cursor: pointer; color: #666; font-size: 0.8rem;">[CANCEL]</div>
+        <p id="authError" style="color: #fff; margin-top: 1rem; font-size: 0.8rem; font-family: monospace;"></p>
+    </div>
+</div>
+
+<div class="modal-overlay" id="premiumModal">
+    <div class="modal-content">
+        <h2 style="font-family: 'JetBrains Mono'; margin-bottom: 0.5rem;">UNLOCK PREMIUM</h2>
+        <div style="border: 1px solid var(--border); padding: 1.5rem; margin: 1.5rem 0;">
+            <div style="font-size: 2.5rem; font-weight: 800;">25 VIVR</div>
+            <div style="font-family: monospace; color: var(--muted); margin-top: 5px;">≈ $0.25 USD</div>
+        </div>
+        <p style="color: var(--muted); font-size: 0.9rem; margin-bottom: 1.5rem;">
+            Unlocks: GIF Maker, Audio Extraction, High Quality Mode.
+        </p>
+        <button onclick="payWithVIVR()" id="payBtn" class="btn" style="width: 100%;">INITIATE TRANSFER</button>
+        <div onclick="document.getElementById('premiumModal').classList.remove('active')" style="margin-top: 1rem; cursor: pointer; color: #666; font-size: 0.8rem;">[ABORT]</div>
+    </div>
+</div>
+
+<nav>
+    <div class="nav-content">
+        <div class="logo">
+            <span style="font-size: 1.5rem;">■</span> FUGTH COMPRESSOR
+        </div>
+        <div style="display: flex; gap: 1rem; align-items: center;">
+            <span id="userBadge" class="badge" style="display: none;">FREE TIER</span>
+            <button onclick="connectWallet()" id="walletBtn" class="btn btn-outline" style="font-size: 0.7rem;">CONNECT WALLET</button>
+            <button onclick="openAuth()" id="authBtn" class="btn">LOGIN</button>
+        </div>
+    </div>
+</nav>
+
+<div class="container">
+
+    <div class="tools-grid">
+        <div class="tool-btn active" onclick="switchTool('compressor')">
+            <span class="tool-icon">🗜️</span>
+            <div class="tool-name">COMPRESSOR</div>
+        </div>
+        <div class="tool-btn" onclick="switchTool('downloader')">
+            <span class="tool-icon">📥</span>
+            <div class="tool-name">DOWNLOADER</div>
+        </div>
+        <div class="tool-btn" onclick="switchTool('audio')">
+            <span class="tool-icon">🎵</span>
+            <div class="tool-name">AUDIO EXTRACT</div>
+        </div>
+        <div class="tool-btn" onclick="switchTool('gif')">
+            <span class="tool-icon">🎞️</span>
+            <div class="tool-name">GIF MAKER</div>
+        </div>
+    </div>
+
+    <div id="view-shared" class="card" style="display: none;">
+        <div style="display: flex; justify-content: space-between; margin-bottom: 1.5rem;">
+            <h2 id="toolTitle">TOOL NAME</h2>
+            <span class="badge premium-badge" id="toolBadge">PREMIUM</span>
+        </div>
+        
+        <div class="upload-zone" onclick="document.getElementById('sharedInput').click()">
+            <div style="font-size: 2rem; margin-bottom: 1rem; opacity: 0.5;">+</div>
+            <p style="font-family: 'JetBrains Mono';">UPLOAD SOURCE FILE</p>
+        </div>
+        <input type="file" id="sharedInput" hidden accept="video/*" onchange="handleSharedFile(this.files)">
+        
+        <div id="sharedFileInfo" style="margin-top: 1rem; display: none; font-family: monospace;">
+            > SELECTED: <span id="sharedFileName" style="color: white;"></span>
+        </div>
+
+        <button onclick="startSharedProcess()" id="sharedBtn" class="btn" style="width: 100%; margin-top: 1.5rem;" disabled>START PROCESS</button>
+        
+        <div id="sharedProgress" style="display: none;">
+            <div class="progress-bar-bg"><div class="progress-bar-fill" id="sharedBar"></div></div>
+            <div class="status-text" id="sharedStatus" style="font-family: monospace; margin-top: 5px;">PROCESSING...</div>
+        </div>
+    </div>
+
+    <div id="view-compressor" class="card">
+        <div style="display: flex; justify-content: space-between; margin-bottom: 1.5rem;">
+            <h2>VIDEO COMPRESSION</h2>
+            <span class="badge">V1.0</span>
+        </div>
+        
+        <div class="upload-zone" onclick="document.getElementById('compInput').click()">
+            <div style="font-size: 2rem; margin-bottom: 1rem; opacity: 0.5;">+</div>
+            <p style="font-family: 'JetBrains Mono';">UPLOAD VIDEO FILE</p>
+        </div>
+        <input type="file" id="compInput" hidden accept="video/*" onchange="handleCompFile(this.files)">
+        
+        <div id="compFileInfo" style="margin-top: 1rem; display: none; font-family: monospace;">
+            > SELECTED: <span id="compFileName" style="color: white;"></span>
+        </div>
+
+        <div style="margin-top: 1.5rem;">
+            <label>QUALITY</label>
+            <select id="quality" onchange="checkPremiumLock(this)">
+                <option value="medium">STANDARD (720P)</option>
+                <option value="low">MAX COMPRESS (480P)</option>
+                <option value="high" id="opt-high">HIGH RES (1080P) [LOCKED]</option>
+            </select>
+        </div>
+
+        <button onclick="startCompression()" id="compressBtn" class="btn" style="width: 100%; margin-top: 1rem;" disabled>START PROCESS</button>
+        
+        <div id="compressProgress" style="display: none;">
+            <div class="progress-bar-bg"><div class="progress-bar-fill" id="compressBar"></div></div>
+            <div class="status-text" id="compressStatus" style="font-family: monospace; margin-top: 5px;">INITIALIZING...</div>
+        </div>
+    </div>
+
+    <div id="view-downloader" class="card" style="display: none;">
+        <h2>YOUTUBE DOWNLOADER</h2>
+        <div style="margin-top: 1.5rem;">
+            <label>TARGET URL</label>
+            <input type="text" id="ytUrl" placeholder="https://www.youtube.com/watch?v=...">
+            <button onclick="startDownload()" id="dlBtn" class="btn" style="width: 100%;">ACQUIRE VIDEO</button>
+        </div>
+        <div id="dlProgress" style="display: none;">
+            <div class="progress-bar-bg"><div class="progress-bar-fill" id="dlBar"></div></div>
+            <div class="status-text" id="dlStatus" style="font-family: monospace; margin-top: 5px;">CONNECTING...</div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+            <h3 style="font-size: 1rem;">OUTPUT LOG</h3>
+            <button onclick="loadFiles()" class="btn-outline" style="border: none; cursor: pointer; font-size: 0.8rem;">[REFRESH]</button>
+        </div>
+        <div id="fileList">
+            <p style="text-align: center; color: #333; font-family: monospace; padding: 1rem;">NO DATA FOUND</p>
+        </div>
+    </div>
+
+</div>
+
+<script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.0/firebase-app.js";
+    import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.7.0/firebase-auth.js";
+    import { getFirestore, doc, setDoc, getDoc, updateDoc } from "https://www.gstatic.com/firebasejs/10.7.0/firebase-firestore.js";
+
+    // --- CONFIG ---
+    const firebaseConfig = {
+      apiKey: "AIzaSyAyAioT7g8jkZoybvAhBqaDaXlJh-ZTwV4",
+      authDomain: "mepsandboxengine.firebaseapp.com",
+      projectId: "mepsandboxengine",
+      storageBucket: "mepsandboxengine.appspot.com",
+      messagingSenderId: "1044651702498",
+      appId: "1:1044651702498:web:abc123"
+    };
+
+    const VIVR_CONTRACT = "0xe50113f37e059929cE4563d754a6B313201C450C";
+    const COMPANY_WALLET = "0x550f91F4c5Ac5D824d07D7a513255F12ab64c648";
+    const BACKEND_URL = "https://fugthchat-fugthvideocompressor.hf.space"; 
+    const VIVR_ABI = ["function transfer(address to, uint amount) returns (boolean)"];
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+    let currentUser = null;
+    let isPremium = false;
+    let currentTool = 'compressor'; // Track active tool for shared view
+
+    // --- NAVIGATION & LOCKS ---
+    window.switchTool = (toolId) => {
+        // Hide all specific views
+        ['compressor', 'downloader'].forEach(t => document.getElementById(`view-${t}`).style.display = 'none');
+        document.getElementById('view-shared').style.display = 'none';
+        document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
+        event.currentTarget.classList.add('active');
+        
+        currentTool = toolId;
+
+        if (toolId === 'audio' || toolId === 'gif') {
+            // Check lock
+            if (!isPremium) {
+                document.getElementById('premiumModal').classList.add('active');
+                return; // Don't switch view yet
+            }
+            // Setup Shared View
+            const title = toolId === 'audio' ? 'AUDIO EXTRACTION' : 'GIF MAKER';
+            document.getElementById('toolTitle').textContent = title;
+            document.getElementById('view-shared').style.display = 'block';
+        } else {
+            document.getElementById(`view-${toolId}`).style.display = 'block';
+        }
+    };
+
+    // --- SHARED PROCESS (Audio/GIF) ---
+    window.handleSharedFile = (files) => {
+        if (files[0]) {
+            document.getElementById('sharedFileName').textContent = files[0].name.toUpperCase();
+            document.getElementById('sharedFileInfo').style.display = 'block';
+            document.getElementById('sharedBtn').disabled = false;
+        }
+    };
+
+    window.startSharedProcess = async () => {
+        if (!currentUser) return window.openAuth();
+        const file = document.getElementById('sharedInput').files[0];
+        const btn = document.getElementById('sharedBtn');
+        const bar = document.getElementById('sharedBar');
+        
+        btn.disabled = true;
+        document.getElementById('sharedProgress').style.display = 'block';
+        bar.style.width = '10%';
+
+        const fd = new FormData();
+        fd.append('file', file);
+        fd.append('session_id', currentUser.uid);
+
+        // Map frontend tool name to backend task endpoint
+        // currentTool is 'audio' or 'gif'
+        try {
+            const res = await fetch(`${BACKEND_URL}/process/${currentTool}`, { method: 'POST', body: fd });
+            const data = await res.json();
+            if (data.success) poll(currentUser.uid, bar, btn);
+            else alert("Error: " + data.error);
+        } catch (e) { console.error(e); }
+    };
+
+    // --- COMPRESSOR ---
+    window.handleCompFile = (files) => {
+        if (files[0]) {
+            document.getElementById('compFileName').textContent = files[0].name.toUpperCase();
+            document.getElementById('compFileInfo').style.display = 'block';
+            document.getElementById('compressBtn').disabled = false;
+        }
+    };
+
+    window.startCompression = async () => {
+        if (!currentUser) return window.openAuth();
+        const file = document.getElementById('compInput').files[0];
+        const quality = document.getElementById('quality').value;
+        const btn = document.getElementById('compressBtn');
+        const bar = document.getElementById('compressBar');
+        
+        btn.disabled = true;
+        document.getElementById('compressProgress').style.display = 'block';
+        bar.style.width = '10%';
+
+        const fd = new FormData();
+        fd.append('file', file);
+        fd.append('quality', quality);
+        fd.append('session_id', currentUser.uid);
+
+        try {
+            const res = await fetch(`${BACKEND_URL}/process/compress`, { method: 'POST', body: fd });
+            const data = await res.json();
+            if (data.success) poll(currentUser.uid, bar, btn);
+        } catch (e) { console.error(e); }
+    };
+
+    window.checkPremiumLock = (sel) => {
+        if (sel.value === 'high' && !isPremium) {
+            document.getElementById('premiumModal').classList.add('active');
+            sel.value = 'medium';
+        }
+    };
+
+    // --- DOWNLOADER ---
+    window.startDownload = async () => {
+        if (!currentUser) return window.openAuth();
+        const url = document.getElementById('ytUrl').value;
+        const btn = document.getElementById('dlBtn');
+        const bar = document.getElementById('dlBar');
+        
+        btn.disabled = true;
+        document.getElementById('dlProgress').style.display = 'block';
+
+        try {
+            const res = await fetch(`${BACKEND_URL}/download_video`, {
+                method: 'POST', body: JSON.stringify({ url, session_id: currentUser.uid })
+            });
+            const data = await res.json();
+            if (data.success) poll(currentUser.uid, bar, btn);
+        } catch (e) { console.error(e); }
+    };
+
+    // --- SHARED POLLER ---
+    function poll(sid, bar, btn) {
+        const i = setInterval(async () => {
+            const res = await fetch(`${BACKEND_URL}/progress/${sid}`);
+            const d = await res.json();
+            if (d.status === 'processing') bar.style.width = d.progress + '%';
+            if (d.status === 'completed') {
+                clearInterval(i);
+                bar.style.width = '100%';
+                btn.disabled = false;
+                loadFiles();
+            }
+        }, 1000);
+    }
+
+    // --- AUTH & FILES ---
+    window.openAuth = () => currentUser ? signOut(auth) : document.getElementById('authModal').classList.add('active');
+    window.closeModal = () => document.getElementById('authModal').classList.remove('active');
+
+    window.handleAuth = async (type) => {
+        const email = document.getElementById('email').value;
+        const pass = document.getElementById('password').value;
+        try {
+            if (type === 'signup') {
+                const cred = await createUserWithEmailAndPassword(auth, email, pass);
+                await setDoc(doc(db, "users", cred.user.uid), { email, isPremium: false, joined: new Date() });
+            } else {
+                await signInWithEmailAndPassword(auth, email, pass);
+            }
+            closeModal();
+        } catch (e) { document.getElementById('authError').textContent = e.message; }
+    };
+
+    onAuthStateChanged(auth, async (user) => {
+        currentUser = user;
+        const btn = document.getElementById('authBtn');
+        const badge = document.getElementById('userBadge');
+        if (user) {
+            btn.textContent = "LOGOUT";
+            const snap = await getDoc(doc(db, "users", user.uid));
+            if (snap.exists()) {
+                isPremium = snap.data().isPremium || false;
+                if (isPremium) {
+                    badge.textContent = "PREMIUM ACCESS";
+                    badge.classList.add('premium-badge');
+                    document.getElementById('opt-high').textContent = "HIGH RES (1080P)";
+                } else {
+                    badge.textContent = "FREE ACCESS";
+                }
+                badge.style.display = 'block';
+            }
+            loadFiles();
+        } else {
+            btn.textContent = "LOGIN";
+            badge.style.display = 'none';
+            document.getElementById('fileList').innerHTML = '<p style="text-align:center; padding:1rem; font-family:monospace;">[SECURE TERMINAL LOCKED]</p>';
+        }
+    });
+
+    // --- PAYMENTS ---
+    window.connectWallet = async () => {
+        if (!window.ethereum) return alert("NO WALLET DETECTED");
+        const p = new ethers.providers.Web3Provider(window.ethereum);
+        await p.send("eth_requestAccounts", []);
+        const s = p.getSigner();
+        document.getElementById('walletBtn').textContent = (await s.getAddress()).substring(0,6) + "...";
+    };
+
+    window.payWithVIVR = async () => {
+        if (!currentUser) return alert("LOGIN REQUIRED");
+        const btn = document.getElementById('payBtn');
+        btn.textContent = "PROCESSING...";
+        btn.disabled = true;
+        try {
+            const p = new ethers.providers.Web3Provider(window.ethereum);
+            const s = p.getSigner();
+            const c = new ethers.Contract(VIVR_CONTRACT, VIVR_ABI, s);
+            const tx = await c.transfer(COMPANY_WALLET, ethers.utils.parseUnits("25", 18));
+            await tx.wait();
+            await updateDoc(doc(db, "users", currentUser.uid), { isPremium: true });
+            alert("PAYMENT SUCCESSFUL");
+            window.location.reload();
+        } catch (e) {
+            alert("TRANSACTION FAILED");
+            btn.textContent = "INITIATE TRANSFER";
+            btn.disabled = false;
+        }
+    };
+
+    window.loadFiles = async () => {
+        if (!currentUser) return;
+        const l = document.getElementById('fileList');
+        const r = await fetch(`${BACKEND_URL}/files/${currentUser.uid}`);
+        const d = await r.json();
+        l.innerHTML = d.files && d.files.length ? d.files.map(f => `
+            <div style="border-bottom:1px solid #333; padding:0.5rem 0; display:flex; justify-content:space-between; font-family:monospace; font-size:0.8rem;">
+                <span>${f.name}</span>
+                <a href="${BACKEND_URL}/get_file/${currentUser.uid}/${f.name}" target="_blank" style="color:#fff;">[DOWNLOAD]</a>
+            </div>
+        `).join('') : '<p style="text-align:center; padding:1rem; font-family:monospace;">NO FILES</p>';
+    };
+</script>
+
+</body>
+</html>
